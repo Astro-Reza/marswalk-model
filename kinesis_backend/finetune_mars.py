@@ -35,6 +35,7 @@ import numpy as np  # noqa: E402
 
 from kinesis_backend.effort_reward import (effort, floor_geom, foot_body_ids, foot_force_bw,  # noqa: E402
                                            impact_excess, shaped_reward)
+from kinesis_backend import muscle_control  # noqa: E402
 from kinesis_backend.kinesis_env import KINESIS_DIR, _StubMotionLib, _kinesis_imports  # noqa: E402
 from marswalk_sim import config as C  # noqa: E402
 from marswalk_sim.env import apply_pack  # noqa: E402
@@ -163,6 +164,10 @@ def main() -> None:
     g = -float(agent.env.mj_model.opt.gravity[2])
     assert max(C.G_MARS, min(args.gravity_floor, C.G_EARTH)) - 1e-6 <= g <= C.G_EARTH + 1e-6, g
     assert agent.env.mj_model.body_mass[agent.env._pack_body] >= agent.env._pack_orig["mass"]
+    from src.env import myolegs_env as kinesis_muscles
+    probe = muscle_control.action_to_target_length(np.random.uniform(-1, 1, agent.env.mj_model.nu), agent.env.mj_model)
+    assert np.allclose(muscle_control.target_length_to_activation(probe, agent.env.mj_data, agent.env.mj_model),
+                       kinesis_muscles.target_length_to_activation(probe, agent.env.mj_data, agent.env.mj_model), atol=1e-9)
 
     agent.cfg.learning.max_epoch = agent.epoch + args.epochs
     print(f"fine-tuning from epoch {agent.epoch} to {agent.cfg.learning.max_epoch} on {device}, "
