@@ -11,7 +11,7 @@ marswalk-model: walking-model data generator and step-cost surrogate for the Mar
 
 - `marswalk_sim/` simulation, labels and the quality gate (`quality.py` decides which rows train each target).
 - `scripts/` generate, validate, train, check_walker. `train.py` writes `planner_lookup_mars.json`, which the webapp loads through `src/engine/models/lookup.js` (`adaptLookup`); `tests/test_lookup_contract.py` holds that contract.
-- `notebooks/` `train_kaggle.ipynb` runs one fine-tune stage on Kaggle; `COLAB-AGENT-BRIEF.md` is the brief for the Colab notebook.
+- `notebooks/` `train_kaggle.ipynb` runs one fine-tune stage on Kaggle, `train_kaggle_curriculum.ipynb` runs the whole curriculum; `COLAB-AGENT-BRIEF.md` is the brief for the Colab notebook; `MYOSUITE-GPU.md` weighs the GPU option.
 - `marswalk_gui/` desktop analysis app. `kinesis_backend/` KINESIS walker and Mars fine-tune.
 
 ## Rules that tests cannot enforce
