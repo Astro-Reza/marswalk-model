@@ -88,9 +88,13 @@ def _kinesis_imports():
     if KINESIS_DIR not in sys.path:
         sys.path.insert(0, KINESIS_DIR)
     os.chdir(KINESIS_DIR)  # KINESIS uses paths relative to its repo root
+    import src.env.myolegs_pointgoal as pointgoal
     from src.agents.agent_directional import AgentDirectional
     from src.env.myolegs_directional_control import MyoLegsDirectional
     from src.learning.learning_utils import to_test
+
+    from kinesis_backend import muscle_control
+    muscle_control.install(pointgoal)
     return AgentDirectional, MyoLegsDirectional, to_test
 
 
