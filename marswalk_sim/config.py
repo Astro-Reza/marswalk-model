@@ -60,6 +60,12 @@ RANGES = {
 # carries its own Earth sanity check against the Minetti / Pandolf curves.
 EARTH_FRACTION = 0.1
 
+# Share of Earth patches drawn within EARTH_LEVEL_SLOPE_DEG of level. The level
+# Earth cost of each walker sets its calibration to Minetti 2002 (quality.py),
+# so every run needs enough of them.
+EARTH_LEVEL_FRACTION = 0.5
+EARTH_LEVEL_SLOPE_DEG = 2.0
+
 # Patches per "map". Patches in one map share surface (friction, roughness
 # character, rock field statistics) and differ in slope, so they are split
 # together (train/val/test) to avoid leakage.

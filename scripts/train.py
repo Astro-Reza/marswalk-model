@@ -28,7 +28,7 @@ from sklearn.metrics import (brier_score_loss, log_loss, mean_absolute_error, r2
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from marswalk_sim.quality import dataset_report, label_mask  # noqa: E402
+from marswalk_sim.quality import COT_CAL, calibrate_cot, cot_calibration, dataset_report, label_mask  # noqa: E402
 
 # What the planner can know before the walk: terrain measured from a DTM,
 # surface class (friction), gravity and the astronaut's suit configuration.
@@ -39,7 +39,7 @@ FEATURES = [
 ]
 TARGETS = {
     # name: (column, kind, row filter)
-    "cot": ("cot_net_J_per_kg_m", "reg", "walked"),
+    "cot": (COT_CAL, "reg", "walked"),
     "fall": ("fell", "clf", "reached_patch"),
     "mos": ("mos_ml_min_m", "reg", "walked"),
     "speed": ("speed_mps", "reg", "walked"),   # the planner needs time as well as energy
@@ -175,6 +175,9 @@ def main() -> None:
     report = {"rows_total": int(len(df)), "status_counts": df["status"].value_counts().to_dict(), "data": args.data}
     print(f"loaded {len(df)} rows; status: {report['status_counts']}")
 
+    calibration = cot_calibration(df)
+    df = calibrate_cot(df, calibration)
+    report["cot_calibration"] = calibration
     quality = dataset_report(df)
     failed = [c for c in quality["checks"] if c["level"] == "fail"]
     report["quality"] = {"verdict": quality["verdict"], "failed": failed,
@@ -218,6 +221,7 @@ def main() -> None:
         mars = usable[usable["gravity"].astype(float) < 5]
         mars = mars[mars["map_id"].map(which).eq("train")]
         lookup = planner_lookup(models, mars, gravity=3.711, suit_mass=40.0)
+        lookup["cot_calibration"] = calibration
         if "sim_version" in df.columns:
             lookup["sim_version"] = sorted(df["sim_version"].dropna().astype(str).unique())
         (out / "planner_lookup_mars.json").write_text(json.dumps(lookup))

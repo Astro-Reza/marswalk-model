@@ -41,6 +41,12 @@ What the quality gate checks (`marswalk_sim/quality.py`):
 | features | the measured slope does not match the requested slope, or the ground under the walker does not match the patch |
 | coverage | a slope band has almost no walked rows (the cost model would extrapolate), a feature never changes, few maps |
 | Earth check | level Earth walking is far from Minetti's 2.5 J/kg/m, or cost vs slope does not follow his curve |
+| cost calibration | a walker has fewer than 5 walked level Earth rows (fail), or spends more than 3x the energy of a person there (warn) |
+| Mars level cost | reports calibrated level Mars cost and its ratio to level Earth, so the walker's response to 3.711 m/s² can be read |
+
+### Cost calibration
+
+The pretrained policies walk with far more muscle activity than a person (KINESIS: mean squared activation about 0.3), so the raw muscle-work cost `cot_net_J_per_kg_m` is about 25x Minetti's level walking value. `quality.cot_calibration` takes each walker's median cost on walked level Earth patches and scales all of that walker's rows so that level Earth walking costs Minetti's 2.5 J/kg/m. The result is `cot_cal_J_per_kg_m`, which the plausibility check, the cost model and the planner lookup use. One factor per walker is applied to every row, so the change of cost with slope, roughness, load and Mars gravity is still the simulator's own. The factor is written to `metrics.json` and `planner_lookup_mars.json` (`cot_calibration`). Half of the Earth patches are drawn within 2° of level so every run has rows to calibrate from.
 
 Rows are only used for a cost / speed / stability label if the walker reached the patch, did not fall and covered at least 3 m of it. Validation and training share that rule.
 

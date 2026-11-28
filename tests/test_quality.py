@@ -24,7 +24,7 @@ def healthy(n_maps=60, per_map=8, seed=0) -> pd.DataFrame:
         fric, rough = rng.uniform(0.4, 1.0), rng.uniform(0, 0.03)
         earth = m % 5 == 0
         for j in range(per_map):
-            slope = rng.uniform(-25, 25)
+            slope = rng.uniform(-2, 2) if earth and j < 2 else rng.uniform(-25, 25)
             g, suit = (C.G_EARTH, 0.0) if earth else (C.G_MARS, rng.uniform(0, 60))
             i = np.tan(np.radians(slope))
             cot = max(float(Q.minetti_walk(i)) * (1 + suit / 150) + rng.normal(0, 0.1), 0.4)
@@ -79,11 +79,35 @@ def test_label_mask_needs_distance_and_no_fall():
     (lambda d: d.assign(fall_reason="turned"), "fall_reasons", "warn"),
     (lambda d: d.assign(cot_gross_J_per_kg_m=np.random.default_rng(1).uniform(1, 5, len(d))), "earth_slope_curve", "warn"),
     (lambda d: d.drop(columns="friction"), "schema", "fail"),
+    (lambda d: d.assign(cot_net_J_per_kg_m=d["cot_net_J_per_kg_m"] * 25), "cot_calibration_myoleg-deprl", "warn"),
+    (lambda d: d[d["gravity"] < 5], "cot_calibration_myoleg-deprl", "fail"),
 ])
 def test_damage_is_caught(damage, check, level):
     r = Q.dataset_report(damage(healthy()))
     assert levels(r).get(check) == level, r["checks"]
     assert r["verdict"] in ("fail", level)
+
+
+def test_calibration_keeps_slope_and_gravity_trend():
+    df = healthy()
+    costly = df.assign(cot_net_J_per_kg_m=df["cot_net_J_per_kg_m"] * 25)
+    cal = Q.cot_calibration(costly)["myoleg-deprl"]
+    assert cal["factor"] == pytest.approx(1 / 25, rel=0.1)
+    a, b = Q.calibrate_cot(df), Q.calibrate_cot(costly)
+    assert np.allclose(a[Q.COT_CAL], b[Q.COT_CAL], rtol=1e-9, equal_nan=True)
+    r = Q.dataset_report(costly)
+    assert levels(r)[f"range_{Q.COT_CAL}"] == "pass"
+    assert levels(r)["mars_level_cost"] == "pass"
+
+
+def test_calibration_is_per_walker():
+    df = healthy()
+    other = healthy(seed=1).assign(walker="kinesis", patch_id=lambda d: "k" + d["patch_id"],
+                                   cot_net_J_per_kg_m=lambda d: d["cot_net_J_per_kg_m"] * 20)
+    both = Q.calibrate_cot(pd.concat([df, other], ignore_index=True))
+    level = Q.label_mask(both, "walked") & (both["gravity"] > 5) & (both["dtm_slope_along_deg"].abs() < 3)
+    med = both[level].groupby("walker")[Q.COT_CAL].median()
+    assert med["kinesis"] == pytest.approx(2.5) and med["myoleg-deprl"] == pytest.approx(2.5)
 
 
 def test_shard_metadata_checks():
@@ -122,3 +146,13 @@ def test_features_match_train_script():
     feats = next(ast.literal_eval(n.value) for n in tree.body
                  if isinstance(n, ast.Assign) and getattr(n.targets[0], "id", "") == "FEATURES")
     assert feats == Q.FEATURES
+
+
+def test_earth_maps_include_level_patches():
+    from marswalk_sim.terrain import sample_params
+    rng = np.random.default_rng(0)
+    slopes = np.array([sample_params(rng, "m", f"p{k}", {"earth": True}).slope_deg for k in range(400)])
+    level = np.abs(slopes) <= C.EARTH_LEVEL_SLOPE_DEG
+    assert level.mean() > C.EARTH_LEVEL_FRACTION
+    mars = np.array([sample_params(rng, "m", f"q{k}", {"earth": False}).slope_deg for k in range(400)])
+    assert (np.abs(mars) <= C.EARTH_LEVEL_SLOPE_DEG).mean() < 0.15
