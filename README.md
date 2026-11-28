@@ -164,6 +164,7 @@ Try these in order:
 1. **Pin an older MyoSuite** that matches the 2023 baseline (the observation layout may have changed). Then re-run `check`.
 2. **Fine-tune with DEP-RL**: start from the baseline and train on `myoLegRoughTerrainWalk-v0` with gravity and pack mass randomised over the ranges above (`python -m deprl.main <config.yaml>`). A GPU VM helps here.
 3. Use the **KINESIS** walker (`--walker kinesis`), or add another backend (SCONE, a MuJoCo Playground humanoid). A backend only needs the small interface described at the top of `marswalk_sim/env.py`.
+4. **If it walks but costs far more than a person** (`cot_calibration_<walker>` warns, `effort` well above 0.1): fine-tune KINESIS with `kinesis_backend/finetune_mars.py`. It penalises mean squared activation (`--effort-weight`) and foot forces above 2x body weight (`--impact-weight`), and runs a curriculum: first Earth only (`--gravity-floor 9.81 --suit-cap 0`), then the gravity floor lowered 1 m/s² per run down to 3.711, then `--suit-cap` 20, 40 and 60. Run `check_walker` before each step down.
 
 ## Analysis interface (desktop GUI)
 
