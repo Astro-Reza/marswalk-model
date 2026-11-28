@@ -168,8 +168,8 @@ def make_agent_class(gravity_floor: float = C.G_MARS, mars_share: float = 0.5, s
 
         def mirror_loss(self, states):
             obs_perm, obs_sign, act_perm = self._mirror
-            mu = self.policy_mean(states)
-            mu_mirror = self.policy_mean(states[:, obs_perm] * obs_sign)
+            mu = self.policy_mean(states).clamp(-1.0, 1.0)
+            mu_mirror = self.policy_mean(states[:, obs_perm] * obs_sign).clamp(-1.0, 1.0)
             return ((mu - mu_mirror[:, act_perm]) ** 2).mean()
 
         def ppo_loss(self, states, actions, advantages, fixed_log_probs, ind, expert_indices=None):
