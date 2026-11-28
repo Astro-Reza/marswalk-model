@@ -21,6 +21,8 @@ def fake_shard(rng, shard, n_maps=10, per_map=8):
         for j in range(per_map):
             slope = rng.uniform(-25, 25)
             g = 3.711 if rng.uniform() > 0.1 else 9.81
+            if g > 5 and j % 2 == 0:
+                slope /= 12.5
             suit = rng.uniform(0, 60) if g < 5 else 0.0
             i = np.tan(np.radians(slope))
             cot = (2.5 + 19.6 * i + 51.9 * i**2) * g / 9.81 * (1 + suit / 150) * (1 + 5 * rough) + rng.normal(0, 0.2)
@@ -51,4 +53,6 @@ def test_train_end_to_end(tmp_path):
     assert not set(split["train"]) & set(split["val"])
     assert metrics["cot"]["test"]["r2"] > 0.8
     assert "auc" in metrics["fall"]["test"]
-    assert (out / "planner_lookup_mars.json").exists()
+    lookup = json.loads((out / "planner_lookup_mars.json").read_text())
+    assert len(lookup["cot"]) == len(lookup["roughness_m"]) and len(lookup["cot"][0]) == len(lookup["slope_deg"])
+    assert lookup["cot_calibration"]["unknown"]["factor"] > 0

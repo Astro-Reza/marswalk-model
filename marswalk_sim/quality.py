@@ -21,11 +21,16 @@ FEATURES = [
 ]
 REQUIRED = FEATURES + ["map_id", "patch_id", "status", "fell", "distance_m", "speed_mps", "cot_net_J_per_kg_m"]
 
+# Raw cost from the muscle-work proxy, and the same cost put on the human scale
+# by cot_calibration(). Training and the plausibility check use the calibrated one.
+COT_RAW = "cot_net_J_per_kg_m"
+COT_CAL = "cot_cal_J_per_kg_m"
+
 # Plausible ranges for a walking human model: (low, high). Outside means the
 # rollout was not walking in any normal sense, whatever the status says.
 LABEL_RANGES = {
     "speed_mps": (0.3, 2.5),
-    "cot_net_J_per_kg_m": (0.2, 30.0),
+    COT_CAL: (0.2, 30.0),
     "stride_time_mean_s": (0.4, 2.5),
     "peak_grf_bw": (0.5, 6.0),
 }
@@ -42,6 +47,7 @@ T = {
     "slope_mismatch_deg": 2.0, "path_mismatch_deg": 3.0,
     "min_bin_rows": 10, "min_class_rows": 20, "min_maps": 20,
     "earth_cot_range": (0.8, 7.5), "earth_minetti_r": 0.5,
+    "min_earth_level_rows": 5, "calibration_factor_warn": 3.0,
 }
 
 
@@ -73,6 +79,44 @@ def label_mask(df: pd.DataFrame, rule: str) -> pd.Series:
     return mask
 
 
+def _earth_level(walked: pd.DataFrame) -> pd.Series:
+    return (walked["gravity"].astype(float) >= 5) & (walked["dtm_slope_along_deg"].astype(float).abs() < 3.0)
+
+
+def _walker(df: pd.DataFrame) -> pd.Series:
+    return df["walker"].fillna("unknown").astype(str) if "walker" in df else pd.Series("unknown", index=df.index)
+
+
+def cot_calibration(df: pd.DataFrame) -> dict:
+    """Per walker: the factor that puts its level Earth cost on Minetti 2002 level walking.
+
+    The pretrained policies walk with several times the muscle activity of a
+    person, so the raw muscle-work cost is far too high. Dividing by the
+    walker's own level Earth cost keeps how cost changes with slope, gravity,
+    load and terrain, and sets level Earth walking to the human value. A walker
+    with fewer than T["min_earth_level_rows"] walked level Earth rows gets no factor.
+    """
+    walked = df[label_mask(df, "walked")] if len(df) else df
+    out = {}
+    for name in sorted(_walker(df).unique()):
+        w = walked[_walker(walked).eq(name)]
+        level = w[_earth_level(w)][COT_RAW].astype(float).dropna() if len(w) else pd.Series(dtype=float)
+        entry = {"level_earth_rows": int(len(level)), "minetti_level_J_per_kg_m": float(minetti_walk(0.0))}
+        if len(level) >= T["min_earth_level_rows"] and level.median() > 0:
+            entry["level_earth_cot_net_J_per_kg_m"] = float(level.median())
+            entry["factor"] = float(minetti_walk(0.0)) / float(level.median())
+        out[name] = entry
+    return out
+
+
+def calibrate_cot(df: pd.DataFrame, calibration: dict | None = None) -> pd.DataFrame:
+    """Copy of df with COT_CAL added (NaN for a walker without a factor)."""
+    calibration = cot_calibration(df) if calibration is None else calibration
+    factor = _walker(df).map({k: v.get("factor", np.nan) for k, v in calibration.items()}).astype(float)
+    raw = df[COT_RAW].astype(float) if COT_RAW in df else pd.Series(np.nan, index=df.index)
+    return df.assign(**{COT_CAL: raw * factor})
+
+
 def slope_table(df: pd.DataFrame) -> list:
     """Per slope band: rows, how many walked, fall rate, median cost."""
     ok = df[label_mask(df, "reached_patch")]
@@ -84,10 +128,12 @@ def slope_table(df: pd.DataFrame) -> list:
     for name in SLOPE_BIN_NAMES:
         sel = band.eq(name)
         w = ok[sel & walked]
-        cot = w["cot_net_J_per_kg_m"].astype(float) if "cot_net_J_per_kg_m" in w else pd.Series(dtype=float)
+        cot = w[COT_RAW].astype(float) if COT_RAW in w else pd.Series(dtype=float)
+        cal = w[COT_CAL].astype(float) if COT_CAL in w else pd.Series(dtype=float)
         rows.append({"slope_band_deg": name, "rows": int(sel.sum()), "walked": int(len(w)),
                      "fall_rate": float(_fell(ok[sel]).mean()) if sel.any() else None,
-                     "cot_net_median": float(cot.median()) if cot.notna().any() else None})
+                     "cot_net_median": float(cot.median()) if cot.notna().any() else None,
+                     "cot_cal_median": float(cal.median()) if cal.notna().any() else None})
     return rows
 
 
@@ -109,6 +155,8 @@ def dataset_report(df: pd.DataFrame, metas: list | None = None) -> dict:
         add("schema", "fail", "no rows" if n == 0 else f"missing columns: {missing}")
         return {"verdict": "fail", "checks": checks, "summary": {"rows": int(n)}}
     add("schema", "pass", f"{n} rows, {df.shape[1]} columns")
+    calibration = cot_calibration(df)
+    df = calibrate_cot(df, calibration)
 
     # ---- lineage: one code version, no repeated patches
     dup = int(df["patch_id"].duplicated().sum())
@@ -171,6 +219,26 @@ def dataset_report(df: pd.DataFrame, metas: list | None = None) -> dict:
         add("mars_walked", "fail", "no Mars patch was reached")
     add("enough_rows", "warn" if len(walked) < T["min_walked_rows"] else "pass",
         f"{len(walked)} walked rows (want at least {T['min_walked_rows']} to train the cost model)")
+
+    # ---- is the cost on a human scale
+    for name, c in calibration.items():
+        if "factor" not in c:
+            add(f"cot_calibration_{name}", "fail",
+                f"{c['level_earth_rows']} walked level Earth rows for {name} (want {T['min_earth_level_rows']}): "
+                "its cost cannot be put on the human scale")
+            continue
+        f, lim = c["factor"], T["calibration_factor_warn"]
+        add(f"cot_calibration_{name}", "warn" if not 1 / lim <= f <= lim else "pass",
+            f"{name} spends {1 / f:.1f}x the energy of a person on level Earth ground "
+            f"({c['level_earth_cot_net_J_per_kg_m']:.2f} vs {c['minetti_level_J_per_kg_m']} J/kg/m); "
+            f"cost is scaled by {f:.3g}")
+
+    mars_level = walked[(walked["gravity"].astype(float) < 5) & (walked["dtm_slope_along_deg"].astype(float).abs() < 3.0)]
+    cal = mars_level[COT_CAL].astype(float).dropna()
+    if len(cal) >= T["min_earth_level_rows"]:
+        add("mars_level_cost", "pass",
+            f"level Mars walking costs {cal.median():.2f} J/kg/m calibrated, {cal.median() / float(minetti_walk(0.0)):.2f}x "
+            f"level Earth (median suit {mars_level['suit_mass_kg'].astype(float).median():.0f} kg, {len(cal)} rows)")
 
     # ---- are the labels plausible
     for col, (lo, hi) in LABEL_RANGES.items():
@@ -242,6 +310,6 @@ def dataset_report(df: pd.DataFrame, metas: list | None = None) -> dict:
         "rows": int(n), "reached_patch": int(len(ok)), "walked": int(len(walked)), "falls": n_fell,
         "maps": int(df["map_id"].nunique()), "mars_rows": int(len(mars_ok)), "earth_rows": int(len(ok) - len(mars_ok)),
         "status": {str(k): int(v) for k, v in status.value_counts().items()},
-        "by_slope": table,
+        "by_slope": table, "cot_calibration": calibration,
     }
     return {"verdict": verdict, "checks": checks, "summary": summary}

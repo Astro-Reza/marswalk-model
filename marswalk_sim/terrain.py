@@ -97,8 +97,11 @@ def sample_params(rng: np.random.Generator, map_id: str, patch_id: str,
     u = lambda k: float(rng.uniform(*R[k]))  # noqa: E731
     shared = shared or {}
     earth = bool(shared.get("earth", False))
+    slope = u("slope_deg")
+    if earth and rng.uniform() < C.EARTH_LEVEL_FRACTION:
+        slope = slope / max(abs(R["slope_deg"][0]), abs(R["slope_deg"][1])) * C.EARTH_LEVEL_SLOPE_DEG
     return PatchParams(
-        slope_deg=u("slope_deg"),
+        slope_deg=slope,
         cross_slope_deg=u("cross_slope_deg"),
         rough_amp_m=shared.get("rough_amp_m", u("rough_amp_m")),
         rough_wavelength_m=shared.get("rough_wavelength_m", u("rough_wavelength_m")),
