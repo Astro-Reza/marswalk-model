@@ -22,6 +22,7 @@ import fsspec
 import joblib
 import numpy as np
 import pandas as pd
+from sklearn.compose import TransformedTargetRegressor
 from sklearn.ensemble import HistGradientBoostingClassifier, HistGradientBoostingRegressor
 from sklearn.metrics import (brier_score_loss, log_loss, mean_absolute_error, r2_score,
                              roc_auc_score, root_mean_squared_error)
@@ -39,10 +40,10 @@ FEATURES = [
 ]
 TARGETS = {
     # name: (column, kind, row filter)
-    "cot": (COT_CAL, "reg", "walked"),
+    "cot": (COT_CAL, "pos", "walked"),
     "fall": ("fell", "clf", "reached_patch"),
     "mos": ("mos_ml_min_m", "reg", "walked"),
-    "speed": ("speed_mps", "reg", "walked"),   # the planner needs time as well as energy
+    "speed": ("speed_mps", "pos", "walked"),   # the planner needs time as well as energy
 }
 GRID = [
     {"learning_rate": 0.05, "max_leaf_nodes": 15, "min_samples_leaf": 20},
@@ -84,9 +85,14 @@ def rows_for(df: pd.DataFrame, rule: str) -> pd.DataFrame:
 def fit_one(kind: str, Xtr, ytr, Xva, yva, seed: int):
     best = None
     for params in GRID:
-        Model = HistGradientBoostingRegressor if kind == "reg" else HistGradientBoostingClassifier
-        mdl = Model(max_iter=400, random_state=seed, **params).fit(Xtr, ytr)
-        if kind == "reg":
+        if kind == "clf":
+            mdl = HistGradientBoostingClassifier(max_iter=400, random_state=seed, **params)
+        else:
+            mdl = HistGradientBoostingRegressor(max_iter=400, random_state=seed, **params)
+        if kind == "pos":
+            mdl = TransformedTargetRegressor(regressor=mdl, func=np.log, inverse_func=np.exp)
+        mdl.fit(Xtr, ytr)
+        if kind != "clf":
             score = root_mean_squared_error(yva, mdl.predict(Xva)) if len(yva) else 0.0
         else:
             score = log_loss(yva, mdl.predict_proba(Xva)[:, 1], labels=[0, 1]) if len(yva) else 0.0
@@ -98,7 +104,7 @@ def fit_one(kind: str, Xtr, ytr, Xva, yva, seed: int):
 def score(kind: str, mdl, X, y) -> dict:
     if len(y) == 0:
         return {"n": 0}
-    if kind == "reg":
+    if kind != "clf":
         p = mdl.predict(X)
         return {"n": int(len(y)), "rmse": float(root_mean_squared_error(y, p)),
                 "mae": float(mean_absolute_error(y, p)), "r2": float(r2_score(y, p)) if len(y) > 1 else None}
@@ -140,7 +146,7 @@ def planner_lookup(models: dict, ref: pd.DataFrame, gravity: float, suit_mass: f
     out = {"slope_deg": slopes.tolist(), "roughness_m": rough.tolist(), "gravity": gravity,
            "suit_mass_kg": suit_mass, "fixed_features": fixed, "slope_p90_excess_deg": excess}
     for name, (mdl, kind) in models.items():
-        pred = mdl.predict(X) if kind == "reg" else mdl.predict_proba(X)[:, 1]
+        pred = mdl.predict(X) if kind != "clf" else mdl.predict_proba(X)[:, 1]
         out[name] = pred.reshape(len(rough), len(slopes)).round(4).tolist()
     if "fall" in out:
         # "fall" is the chance of falling somewhere along one patch. The planner adds
