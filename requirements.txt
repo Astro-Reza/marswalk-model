@@ -1,4 +1,4 @@
-# Tested together on Python 3.11 (MyoSuite 3.1 and DEP-RL need numpy < 2).
+# Tested together on Python 3.11.5 (deprl 0.5.0 requires <= 3.11.5; MyoSuite 3.1 and DEP-RL need numpy < 2).
 myosuite==3.1.0
 mujoco==3.17.0
 deprl==0.5.0

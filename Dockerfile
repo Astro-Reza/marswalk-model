@@ -1,5 +1,5 @@
 # Image for Google Cloud Batch: simulation shards (default) and check_walker.
-FROM python:3.11-slim
+FROM python:3.11.5-slim
 
 ENV PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1 \

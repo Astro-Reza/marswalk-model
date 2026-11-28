@@ -1,6 +1,6 @@
 # AGENTS.md
 
-marswalk-model: walking-model data generator and step-cost surrogate for the Marswalk (TAPAK) route planner. Python 3.11, MuJoCo, MyoSuite. `kinesis_backend/` runs on Python 3.8 in `Dockerfile.kinesis`.
+marswalk-model: walking-model data generator and step-cost surrogate for the Marswalk (TAPAK) route planner. Python 3.11.5 (deprl 0.5.0 caps it), MuJoCo, MyoSuite. `kinesis_backend/` runs on Python 3.8 in `Dockerfile.kinesis`.
 
 ## Commands
 
