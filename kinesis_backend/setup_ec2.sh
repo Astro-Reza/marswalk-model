@@ -36,17 +36,18 @@ uv pip install -q --python $PY "torch==1.13.1+$TORCH" "torchvision==0.14.1+$TORC
 uv pip install -q --python $PY numpy==1.21.6
 uv pip install -q --python $PY --no-build-isolation chumpy==0.70
 uv pip install -q --python $PY -r requirements.txt
-uv pip install -q --python $PY huggingface_hub pyarrow==12.0.1 pytest
+uv pip install -q --python $PY huggingface_hub pyarrow==12.0.1 pytest "sentry-sdk<2"
 
 [ -d data/xml ] || $PY src/utils/download_assets.py --branch kinesis-2.0
 [ -f data/trained_models/legs/target-reach/model.pth ] || $PY src/utils/download_models.py
 mkdir -p data/trained_models/legs/target-reach-mars
 
 $PY -c "import torch, mujoco; print('torch', torch.__version__, 'cuda', torch.cuda.is_available(), 'mujoco', mujoco.__version__)"
-echo "vCPUs: $(nproc)   RAM: $(free -g | awk 'NR==2{print $2}') GB"
+CPUS=$($PY -c "import os; print(len(os.sched_getaffinity(0)))")
+echo "vCPUs: $CPUS   RAM: $(free -g | awk 'NR==2{print $2}') GB"
 cat <<EOF
 
 Ready. Copy model.pth into $KDIR/data/trained_models/legs/target-reach-mars/ (else training starts from the pretrained policy), then:
   tmux new -s ft
-  cd $MDIR && KINESIS_DIR=$KDIR $PY kinesis_backend/finetune_mars.py --epochs 300 --threads $(( $(nproc) - 2 )) -- learning.min_batch_size=51200 learning.save_curr_frequency=10 2>&1 | tee finetune.log
+  cd $MDIR && KINESIS_DIR=$KDIR $PY kinesis_backend/finetune_mars.py --epochs 300 --threads $(( CPUS > 2 ? CPUS - 2 : 1 )) -- learning.min_batch_size=51200 learning.save_curr_frequency=10 2>&1 | tee finetune.log
 EOF

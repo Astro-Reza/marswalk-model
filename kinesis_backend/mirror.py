@@ -45,6 +45,15 @@ def _quat(r: np.ndarray) -> np.ndarray:
     return q
 
 
+def euler_xyz_quat(angles) -> np.ndarray:
+    r = np.array([1.0, 0.0, 0.0, 0.0])
+    for axis, a in zip(np.eye(3), angles):
+        q = np.zeros(4)
+        mujoco.mju_axisAngle2Quat(q, axis, a)
+        mujoco.mju_mulQuat(r, r.copy(), q)
+    return r
+
+
 class StateMirror:
     def __init__(self, m: mujoco.MjModel):
         self.m = m
@@ -85,9 +94,7 @@ class StateMirror:
         q = np.zeros(self.m.nq)
         q[self.root_q:self.root_q + 3] = [*rng.uniform(-1, 1, 2), 0.9]
         yaw, tilt = rng.uniform(-np.pi, np.pi), rng.normal(0, 0.1, 2)
-        r = np.zeros(4)
-        mujoco.mju_euler2Quat(r, np.array([tilt[0], tilt[1], yaw]), "xyz")
-        q[self.root_q + 3:self.root_q + 7] = r
+        q[self.root_q + 3:self.root_q + 7] = euler_xyz_quat((tilt[0], tilt[1], yaw))
         return q
 
     def random_qpos(self, rng: np.random.Generator) -> np.ndarray:
